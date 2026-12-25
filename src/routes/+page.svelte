@@ -76,67 +76,114 @@
 <main class="container">
   <h1>Flaud System Monitor</h1>
 
-  <section class="monitor-card">
-    <h2>CPU Usage</h2>
+  <!-- Holds our CPU and GPU cards side by side. -->
+  <div class="monitor-grid">
 
-    {#if cpuUsage !== null}
-      <!-- Display the CPU percentage once we have a reading. -->
-      <p class="cpu-value">{cpuUsage.toFixed(1)}%</p>
-    {:else}
-      <!-- Show this before the first reading. -->
-      <p>Waiting for CPU data...</p>
-    {/if}
+    <!-- CPU monitoring card -->
+    <section class="monitor-card">
+      <h2>CPU Usage</h2>
 
-    <!-- Display any error returned by Rust. -->
-    {#if cpuError}
-      <p class="error">{cpuError}</p>
-    {/if}
-  </section>
+      {#if cpuUsage !== null}
+        <p class="cpu-value">{cpuUsage.toFixed(1)}%</p>
+      {:else}
+        <p>Waiting for CPU data...</p>
+      {/if}
+
+      {#if cpuError}
+        <p class="error">{cpuError}</p>
+      {/if}
+    </section>
+
+    <!-- GPU monitoring card -->
+    <section class="monitor-card">
+      <h2>GPU Usage</h2>
+
+      {#if gpuInfo !== null}
+        <h3>{gpuInfo.name}</h3>
+
+        <p class="cpu-value">{gpuInfo.utilization.toFixed(1)}%</p>
+        <p>GPU Utilization</p>
+
+        <p>Temperature: {gpuInfo.temperature.toFixed(1)}°C</p>
+        <p>Power: {gpuInfo.power_draw.toFixed(1)} W</p>
+
+        <p>
+          VRAM: {(gpuInfo.memory_used / 1024).toFixed(2)} /
+          {(gpuInfo.memory_total / 1024).toFixed(2)} GB
+        </p>
+
+        <p>
+          Fan Speed: {gpuInfo.fan_speed !== null
+            ? `${gpuInfo.fan_speed}%`
+            : "Unavailable"}
+        </p>
+      {:else}
+        <p>Waiting for GPU data...</p>
+      {/if}
+
+      {#if gpuError}
+        <p class="error">{gpuError}</p>
+      {/if}
+    </section>
+
+  </div>
 </main>
 
 <style>
 /* Overall application appearance */
-:root {
+:global(body) {
+  margin: 0;
   font-family: Arial, sans-serif;
   color: #ffffff;
   background-color: #15171c;
 }
 
-/* Center the main content */
+/* Main dashboard container */
 .container {
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  padding: 40px;
+  box-sizing: border-box;
 }
 
-/* CPU information card */
+/* Dashboard heading */
+h1 {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+/* CPU and GPU cards sit side by side */
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+/* Monitoring cards */
 .monitor-card {
   background: #252932;
   padding: 30px;
   border-radius: 12px;
   text-align: center;
-  min-width: 250px;
 }
 
-/* Large CPU percentage */
+/* Large percentage readings */
 .cpu-value {
   font-size: 48px;
   font-weight: bold;
+  margin: 20px 0;
 }
 
-/* Refresh button */
-button {
-  padding: 12px 20px;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-/* Error message */
+/* Error messages */
 .error {
   color: #ff6b6b;
 }
 
+/* Stack cards on smaller windows */
+@media (max-width: 650px) {
+  .monitor-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
