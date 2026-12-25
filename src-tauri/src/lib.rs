@@ -1,7 +1,7 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 // Import System so we can collect information about the computer.
 use sysinfo::System;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // Holds the GPU information that Rust sends to Svelte.
 #[derive(Serialize)]
@@ -24,6 +24,18 @@ struct RamInfo {
     utilization: f32,
 }
 
+// Represents the message Ollama returns to us.
+#[derive(Deserialize)]
+struct OllamaMessage {
+    content: String,
+}
+
+// Represents the overall response from Ollama's chat API.
+#[derive(Deserialize)]
+struct OllamaChatResponse {
+    message: OllamaMessage,
+}
+
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
@@ -38,7 +50,8 @@ pub fn run() {
             greet, 
             get_cpu_usage,
             get_gpu_info,
-            get_ram_info
+            get_ram_info,
+            chat_with_ollama
             ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -135,4 +148,43 @@ fn get_ram_info() -> Result<RamInfo, String> {
         available_memory: available,
         utilization,
     })
+}
+
+// Sends a message to our local Qwen model through Ollama.
+#[tauri::command]
+async fn chat_with_ollama(message: String) -> Result<String, String> {
+
+    // Create an HTTP client to communicate with Ollama.
+    let client = reqwest::Client::new();
+
+    // Send the user's message to Ollama's chat endpoint.
+    let response = client
+        .post("http://localhost:11434/api/chat")
+        .json(&serde_json::json!({
+            "model": "qwen3:8b",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": message
+                }
+            ],
+            "stream": false
+        }))
+        .send()
+        .await
+        .map_err(|error| format!("Failed to connect to Ollama: {error}"))?;
+
+    // Check whether Ollama returned a successful HTTP response.
+    let response = response
+        .error_for_status()
+        .map_err(|error| format!("Ollama returned an error: {error}"))?;
+
+    // Convert Ollama's JSON response into our Rust structure.
+    let chat_response = response
+        .json::<OllamaChatResponse>()
+        .await
+        .map_err(|error| format!("Failed to read Ollama response: {error}"))?;
+
+    // Return Qwen's generated text to the frontend.
+    Ok(chat_response.message.content)
 }
