@@ -1,6 +1,19 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 // Import System so we can collect information about the computer.
 use sysinfo::System;
+use serde::Serialize;
+
+// Holds the GPU information that Rust sends to Svelte.
+#[derive(Serialize)]
+struct GpuInfo {
+    name: String,
+    utilization: f32,
+    temperature: f32,
+    memory_used: u64,
+    memory_total: u64,
+    power_draw: f32,
+    fan_speed: Option<u32>,
+}
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -12,7 +25,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         // Register the rust command that our svelte frontend can call
-        .invoke_handler(tauri::generate_handler![greet, get_cpu_usage])
+        .invoke_handler(tauri::generate_handler![
+            greet, 
+            get_cpu_usage,
+            get_gpu_info
+            ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -36,4 +53,45 @@ fn get_cpu_usage() -> Result<f32, String> {
 
     // Return the average CPU usage across all cores.
     Ok(sys.global_cpu_usage())
+}
+
+// Tauri command: retrieves GPU statistics using NVIDIA's nvidia-smi tool.
+#[tauri::command]
+fn get_gpu_info() -> Result<GpuInfo, String> {
+    // Run nvidia-smi and request the GPU metrics as CSV.
+    let output = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .map_err(|error| format!("Failed to run nvidia-smi: {error}"))?;
+
+    // Check whether nvidia-smi completed successfully.
+    if !output.status.success() {
+        return Err("nvidia-smi returned an error".to_string());
+    }
+
+    // Convert the command output from bytes into readable text.
+    let output_text = String::from_utf8(output.stdout)
+        .map_err(|error| format!("Invalid command output: {error}"))?;
+
+    // Split the CSV output into individual fields.
+    let fields: Vec<&str> = output_text.trim().split(',').map(str::trim).collect();
+
+    // Make sure we received all seven expected fields.
+    if fields.len() != 7 {
+        return Err(format!("Expected 7 GPU fields, received {}", fields.len()));
+    }
+
+    // Convert the text fields into the correct Rust data types.
+    Ok(GpuInfo {
+        name: fields[0].to_string(),
+        utilization: fields[1].parse().map_err(|_| "Invalid GPU utilization")?,
+        temperature: fields[2].parse().map_err(|_| "Invalid GPU temperature")?,
+        memory_used: fields[3].parse().map_err(|_| "Invalid VRAM usage")?,
+        memory_total: fields[4].parse().map_err(|_| "Invalid total VRAM")?,
+        power_draw: fields[5].parse().map_err(|_| "Invalid power reading")?,
+        fan_speed: fields[6].parse().ok(),
+    })
 }

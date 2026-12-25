@@ -2,12 +2,24 @@
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
 
-  // Stores the CPU usage returned by Rust.
-  // null means we haven't collected a reading yet.
-  let cpuUsage = $state<number | null>(null);
+  // Describes the GPU data Rust sends to Svelte.
+  interface GpuInfo {
+    name: string;
+    utilization: number;
+    temperature: number;
+    memory_used: number;
+    memory_total: number;
+    power_draw: number;
+    fan_speed: number | null;
+}
 
-  // Stores an error message if the Rust command fails.
+  // CPU state goes here.
+  let cpuUsage = $state<number | null>(null);
   let cpuError = $state<string | null>(null);
+
+  // GPU state goes here.
+  let gpuInfo = $state<GpuInfo | null>(null);
+  let gpuError = $state<string | null>(null);
 
   let name = $state("");
   let greetMsg = $state("");
@@ -30,18 +42,35 @@
     }
   }
 
-// runs when the page first appears
-onMount(() => {
-  // get tge first cpu reading immediately
-  getCpuUsage();
+  // Requests GPU information from our Rust backend.
+  async function getGpuInfo() {
+    try {
+      // Clear any previous GPU errors.
+      gpuError = null;
 
-  // repeat the cpu request every 1,000 milliseconds (1 second).
-  const interval = setInterval(getCpuUsage, 1000);
+      // Ask Rust to run nvidia-smi and return GPU information.
+      gpuInfo = await invoke<GpuInfo>("get_gpu_info");
+  } catch (error) {
+      // Save the error so we can display it on the dashboard.
+      gpuError = String(error);
+  }
+}
 
-  // clean up the timer when we leave this page.
-  return () => clearInterval(interval);
+  // Runs when the page first appears.
+  onMount(() => {
+    // Get the first CPU and GPU readings immediately.
+    getCpuUsage();
+    getGpuInfo();
+
+    // Refresh both readings every second.
+    const interval = setInterval(() => {
+      getCpuUsage();
+      getGpuInfo();
+  }, 1000);
+
+    // Stop the timer when we leave this page.
+    return () => clearInterval(interval);
 });
-
 </script>
 
 <main class="container">
