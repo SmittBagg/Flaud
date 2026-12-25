@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
 
   // Stores the CPU usage returned by Rust.
   // null means we haven't collected a reading yet.
@@ -28,6 +29,19 @@
       cpuError = String(error);
     }
   }
+
+// runs when the page first appears
+onMount(() => {
+  // get tge first cpu reading immediately
+  getCpuUsage();
+
+  // repeat the cpu request every 1,000 milliseconds (1 second).
+  const interval = setInterval(getCpuUsage, 1000);
+
+  // clean up the timer when we leave this page.
+  return () => clearInterval(interval);
+});
+
 </script>
 
 <main class="container">
@@ -43,9 +57,6 @@
       <!-- Show this before the first reading. -->
       <p>Waiting for CPU data...</p>
     {/if}
-
-    <!-- Button requests a fresh reading from Rust. -->
-    <button onclick={getCpuUsage}>Refresh CPU</button>
 
     <!-- Display any error returned by Rust. -->
     {#if cpuError}
