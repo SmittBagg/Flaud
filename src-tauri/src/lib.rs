@@ -15,6 +15,15 @@ struct GpuInfo {
     fan_speed: Option<u32>,
 }
 
+// Holds system memory information sent from Rust to Svelte.
+#[derive(Serialize)]
+struct RamInfo {
+    total_memory: u64,
+    used_memory: u64,
+    available_memory: u64,
+    utilization: f32,
+}
+
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
@@ -28,7 +37,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet, 
             get_cpu_usage,
-            get_gpu_info
+            get_gpu_info,
+            get_ram_info
             ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -93,5 +103,36 @@ fn get_gpu_info() -> Result<GpuInfo, String> {
         memory_total: fields[4].parse().map_err(|_| "Invalid total VRAM")?,
         power_draw: fields[5].parse().map_err(|_| "Invalid power reading")?,
         fan_speed: fields[6].parse().ok(),
+    })
+}
+
+// Tauri command: retrieves system RAM information.
+#[tauri::command]
+fn get_ram_info() -> Result<RamInfo, String> {
+    // Initialize sysinfo so we can read system memory.
+    let mut sys = System::new()
+        .map_err(|error| format!("Failed to initialize system: {error}"))?;
+
+    // Refresh memory information to get current readings.
+    sys.refresh_memory();
+
+    // Collect total and used physical RAM (values are in bytes).
+    let total = sys.total_memory();
+    let used = sys.used_memory();
+    let available = sys.available_memory();
+
+    // Calculate the percentage of RAM currently being used.
+    let utilization = if total > 0 {
+        (used as f32 / total as f32) * 100.0
+    } else {
+        0.0
+    };
+
+    // Package the readings into our RAM data structure.
+    Ok(RamInfo {
+        total_memory: total,
+        used_memory: used,
+        available_memory: available,
+        utilization,
     })
 }

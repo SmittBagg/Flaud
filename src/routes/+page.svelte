@@ -11,7 +11,15 @@
     memory_total: number;
     power_draw: number;
     fan_speed: number | null;
-}
+  }
+
+  // Describes the RAM information returned by Rust.
+  interface RamInfo {
+    total_memory: number;
+    used_memory: number;
+    available_memory: number;
+    utilization: number;
+  }
 
   // CPU state goes here.
   let cpuUsage = $state<number | null>(null);
@@ -20,6 +28,12 @@
   // GPU state goes here.
   let gpuInfo = $state<GpuInfo | null>(null);
   let gpuError = $state<string | null>(null);
+
+  // Stores the latest RAM information from Rust.
+  let ramInfo = $state<RamInfo | null>(null);
+
+  // Stores RAM-specific errors.
+  let ramError = $state<string | null>(null);
 
   let name = $state("");
   let greetMsg = $state("");
@@ -53,38 +67,71 @@
   } catch (error) {
       // Save the error so we can display it on the dashboard.
       gpuError = String(error);
+    }
   }
-}
+
+  // Requests RAM information from our Rust backend.
+  async function getRamInfo() {
+    try {
+      // Clear any previous RAM errors.
+      ramError = null;
+
+      // Ask Rust to retrieve the system memory readings.
+      ramInfo = await invoke<RamInfo>("get_ram_info");
+    } catch (error) {
+      // Save the error so we can display it.
+      ramError = String(error);
+    }
+  }
 
   // Runs when the page first appears.
   onMount(() => {
-    // Get the first CPU and GPU readings immediately.
+    // Get the first CPU, GPU, and RAM readings immediately.
     getCpuUsage();
     getGpuInfo();
+    getRamInfo();
 
-    // Refresh both readings every second.
+    // Refresh all three readings every second.
     const interval = setInterval(() => {
       getCpuUsage();
       getGpuInfo();
-  }, 1000);
+      getRamInfo();
+    }, 1000);
 
     // Stop the timer when we leave this page.
     return () => clearInterval(interval);
-});
+  });
 </script>
 
-<main class="container">
-  <h1>Flaud System Monitor</h1>
 
-  <!-- Holds our CPU and GPU cards side by side. -->
+
+<main class="container">
+  <header class="dashboard-header">
+    <div>
+      <h1>Flaud</h1>
+      <p>System Performance Monitor</p>
+    </div>
+    <span class="status-indicator">System Online</span>
+  </header>
+
   <div class="monitor-grid">
 
-    <!-- CPU monitoring card -->
+    <!-- CPU CARD -->
     <section class="monitor-card">
-      <h2>CPU Usage</h2>
+      <h2>Processor</h2>
 
       {#if cpuUsage !== null}
-        <p class="cpu-value">{cpuUsage.toFixed(1)}%</p>
+        <div class="usage-reading">
+          <span class="cpu-value">{cpuUsage.toFixed(1)}%</span>
+          <span class="usage-label">Utilization</span>
+        </div>
+
+        <div class="utilization-track">
+          <div
+            class="utilization-fill"
+            style={`width: ${Math.min(100, Math.max(0, cpuUsage))}%`}
+          ></div>
+        </div>
       {:else}
         <p>Waiting for CPU data...</p>
       {/if}
@@ -94,29 +141,49 @@
       {/if}
     </section>
 
-    <!-- GPU monitoring card -->
+    <!-- GPU CARD -->
     <section class="monitor-card">
-      <h2>GPU Usage</h2>
+      <h2>Graphics</h2>
 
       {#if gpuInfo !== null}
-        <h3>{gpuInfo.name}</h3>
+        <p class="hardware-name">{gpuInfo.name}</p>
 
-        <p class="cpu-value">{gpuInfo.utilization.toFixed(1)}%</p>
-        <p>GPU Utilization</p>
+        <div class="usage-reading">
+          <span class="cpu-value">{gpuInfo.utilization.toFixed(1)}%</span>
+          <span class="usage-label">Utilization</span>
+        </div>
 
-        <p>Temperature: {gpuInfo.temperature.toFixed(1)}°C</p>
-        <p>Power: {gpuInfo.power_draw.toFixed(1)} W</p>
+        <div class="utilization-track">
+          <div
+            class="utilization-fill"
+            style={`width: ${Math.min(100, Math.max(0, gpuInfo.utilization))}%`}
+          ></div>
+        </div>
 
-        <p>
-          VRAM: {(gpuInfo.memory_used / 1024).toFixed(2)} /
-          {(gpuInfo.memory_total / 1024).toFixed(2)} GB
-        </p>
+        <div class="metric-list">
+          <div class="metric-row">
+            <span>Temperature</span>
+            <strong>{gpuInfo.temperature.toFixed(1)}°C</strong>
+          </div>
 
-        <p>
-          Fan Speed: {gpuInfo.fan_speed !== null
-            ? `${gpuInfo.fan_speed}%`
-            : "Unavailable"}
-        </p>
+          <div class="metric-row">
+            <span>Power</span>
+            <strong>{gpuInfo.power_draw.toFixed(1)} W</strong>
+          </div>
+
+          <div class="metric-row">
+            <span>VRAM</span>
+            <strong>
+              {(gpuInfo.memory_used / 1024).toFixed(2)} /
+              {(gpuInfo.memory_total / 1024).toFixed(2)} GB
+            </strong>
+          </div>
+
+          <div class="metric-row">
+            <span>Fan Speed</span>
+            <strong>{gpuInfo.fan_speed !== null ? `${gpuInfo.fan_speed}%` : "N/A"}</strong>
+          </div>
+        </div>
       {:else}
         <p>Waiting for GPU data...</p>
       {/if}
@@ -126,64 +193,227 @@
       {/if}
     </section>
 
+    <!-- RAM CARD -->
+    <section class="monitor-card">
+      <h2>Memory</h2>
+
+      {#if ramInfo !== null}
+        <div class="usage-reading">
+          <span class="cpu-value">{ramInfo.utilization.toFixed(1)}%</span>
+          <span class="usage-label">Utilization</span>
+        </div>
+
+        <div class="utilization-track">
+          <div
+            class="utilization-fill"
+            style={`width: ${Math.min(100, Math.max(0, ramInfo.utilization))}%`}
+          ></div>
+        </div>
+
+        <div class="metric-list">
+          <div class="metric-row">
+            <span>Used</span>
+            <strong>{(ramInfo.used_memory / 1024 ** 3).toFixed(2)} GB</strong>
+          </div>
+
+          <div class="metric-row">
+            <span>Total</span>
+            <strong>{(ramInfo.total_memory / 1024 ** 3).toFixed(2)} GB</strong>
+          </div>
+
+          <div class="metric-row">
+            <span>Available</span>
+            <strong>{(ramInfo.available_memory / 1024 ** 3).toFixed(2)} GB</strong>
+          </div>
+        </div>
+      {:else}
+        <p>Waiting for RAM data...</p>
+      {/if}
+
+      {#if ramError}
+        <p class="error">{ramError}</p>
+      {/if}
+    </section>
+
   </div>
 </main>
 
+
+
 <style>
 /* Overall application appearance */
+
 :global(body) {
   margin: 0;
-  font-family: Arial, sans-serif;
-  color: #ffffff;
-  background-color: #15171c;
+  font-family: Inter, Arial, sans-serif;
+  color: #f1f5f9;
+  background: #111318;
 }
 
-/* Main dashboard container */
+/* Main dashboard */
 .container {
   min-height: 100vh;
-  padding: 40px;
+  padding: 35px 45px;
   box-sizing: border-box;
 }
 
-/* Dashboard heading */
-h1 {
-  text-align: center;
-  margin-bottom: 40px;
+/* Dashboard header */
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 1250px;
+  margin: 0 auto 35px;
 }
 
-/* CPU and GPU cards sit side by side */
+.dashboard-header h1 {
+  font-size: 30px;
+  margin: 0;
+  letter-spacing: -1px;
+}
+
+.dashboard-header p {
+  color: #8993a4;
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+/* Online status indicator */
+.status-indicator {
+  color: #4ade80;
+  background: #163326;
+  border: 1px solid #245b3b;
+  padding: 8px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+
+/* Hardware card layout */
 .monitor-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  max-width: 1000px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+  max-width: 1250px;
   margin: 0 auto;
 }
 
-/* Monitoring cards */
+/* Individual hardware cards */
 .monitor-card {
-  background: #252932;
-  padding: 30px;
-  border-radius: 12px;
-  text-align: center;
+  background: #1b1f29;
+  border: 1px solid #303746;
+  border-radius: 14px;
+  padding: 25px;
+  min-width: 0;
+  box-sizing: border-box;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 
-/* Large percentage readings */
+/* Card titles */
+.monitor-card h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 0 22px;
+  color: #dce4ef;
+}
+
+/* Hardware model name */
+.hardware-name {
+  font-size: 12px;
+  color: #8993a4;
+  margin: -12px 0 20px;
+}
+
+/* Large utilization reading */
+.usage-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 18px;
+}
+
 .cpu-value {
-  font-size: 48px;
-  font-weight: bold;
-  margin: 20px 0;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -2px;
+  color: #f8fafc;
+}
+
+.usage-label {
+  font-size: 12px;
+  color: #8993a4;
+}
+
+/* Utilization progress bar background */
+.utilization-track {
+  width: 100%;
+  height: 9px;
+  background: #303746;
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 25px;
+}
+
+/* Actual utilization level */
+.utilization-fill {
+  height: 100%;
+  background: #60a5fa;
+  border-radius: 20px;
+  transition: width 0.5s ease;
+}
+
+/* Hardware detail rows */
+.metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  border-top: 1px solid #303746;
+  padding-top: 20px;
+}
+
+.metric-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.metric-row span {
+  color: #8993a4;
+}
+
+.metric-row strong {
+  color: #e2e8f0;
+  font-weight: 600;
+  text-align: right;
 }
 
 /* Error messages */
 .error {
   color: #ff6b6b;
+  overflow-wrap: anywhere;
 }
 
-/* Stack cards on smaller windows */
+/* Responsive layout */
+@media (max-width: 950px) {
+  .monitor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 650px) {
+  .container {
+    padding: 25px 16px;
+  }
+
   .monitor-grid {
     grid-template-columns: 1fr;
   }
+
+  .dashboard-header h1 {
+    font-size: 25px;
+  }
 }
+
 </style>
